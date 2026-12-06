@@ -8,7 +8,9 @@
 #include "MIDI.h"
 #include <Adafruit_TinyUSB.h>
 #include "midi_process.h"
+#include "byte_queue.h"
 #include "device_config.h"
+#include "trs_output.h"
 #include "user_config.h"
 
 namespace kinoshita_lab::kinoshi_tiny_key_25::midi_process
@@ -16,8 +18,30 @@ namespace kinoshita_lab::kinoshi_tiny_key_25::midi_process
 namespace
 {
 Adafruit_USBD_MIDI usb_midi;
-MIDI_CREATE_INSTANCE(Adafruit_USBD_MIDI, usb_midi, MIDI_USB);
-MIDI_CREATE_INSTANCE(HardwareSerial, Serial2, MIDI_Serial);
+
+// Longest message in one USB MIDI event packet.
+constexpr size_t kUsbMidiPacketMaxLength = 3;
+
+// Bytes received on USB MIDI, waiting to be parsed by the MIDI Library.
+ByteQueue<64> usb_receive_queue_;
+
+// Transport for the Arduino MIDI Library: receives from usb_receive_queue_
+// (filled by pumpUsbInput()) and sends to USB MIDI.
+class UsbMidiPort
+{
+   public:
+    void begin(long baud_rate)
+    {
+        usb_midi.begin(baud_rate);
+    }
+    size_t write(uint8_t value) { return usb_midi.write(value); }
+    int read() { return usb_receive_queue_.empty() ? -1 : usb_receive_queue_.pop(); }
+    int available() { return static_cast<int>(usb_receive_queue_.size()); }
+};
+UsbMidiPort usb_midi_port;
+trs_output::OwnMessagePort trs_midi_port;
+MIDI_CREATE_INSTANCE(UsbMidiPort, usb_midi_port, MIDI_USB);
+MIDI_CREATE_INSTANCE(trs_output::OwnMessagePort, trs_midi_port, MIDI_Serial);
 
 // Max time to wait for room in the USB MIDI TX FIFO before dropping a message.
 constexpr uint32_t kUsbWriteTimeoutMs = 100;
@@ -25,6 +49,31 @@ constexpr uint32_t kUsbWriteTimeoutMs = 100;
 bool isValidChannel(const uint8_t channel)
 {
     return channel >= 1 && channel <= 16;
+}
+
+// Number of MIDI bytes in a USB MIDI event packet, by Code Index Number.
+uint8_t packetLength(const uint8_t code_index_number)
+{
+    constexpr uint8_t kLengths[16] = {0, 0, 2, 3, 3, 1, 2, 3, 3, 3, 3, 3, 2, 2, 3, 1};
+    return kLengths[code_index_number & 0x0f];
+}
+
+// Reads USB MIDI packets while both queues have room for one more. When they
+// are full, packets stay in TinyUSB and the host is held off (USB NAK).
+// Every message is forwarded to TRS MIDI, including setting data (NRPN).
+void pumpUsbInput()
+{
+    uint8_t packet[4];
+    while (usb_receive_queue_.space() >= kUsbMidiPacketMaxLength &&
+           trs_output::thruSpace() >= kUsbMidiPacketMaxLength &&
+           usb_midi.readPacket(packet)) {
+        const auto length = packetLength(packet[0]);
+        for (auto i = 0; i < length; ++i) {
+            const auto value = packet[1 + i];
+            usb_receive_queue_.push(value);
+            trs_output::pushThru(value);
+        }
+    }
 }
 }
 void initialize()
@@ -55,9 +104,11 @@ void loop()
     // Manual call tud_task since it isn't called by Core's background
     TinyUSBDevice.task();
 #endif
-    while (MIDI_USB.read()) {
-        // dispatches to the registered handlers
+    pumpUsbInput();
+    while (!usb_receive_queue_.empty()) {
+        MIDI_USB.read();  // dispatches to the registered handlers
     }
+    trs_output::process();
 }
 void setUsbControlChangeHandler(ControlChangeHandler handler)
 {
