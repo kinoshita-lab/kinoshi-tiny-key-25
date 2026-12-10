@@ -1,8 +1,7 @@
 # Kinoshi-Tiny Key 25 MIDI Implementation Chart
 
-Model: Kinoshi-Tiny Key 25 / Version 1.1.0 (Oct. 29 2026)
+Model: Kinoshi-Tiny Key 25 / Version 1.2.0 (Dec. 10 2026)
 
-For details, see [MIDI_Implementation.md](./MIDI_Implementation.md).
 
 | Function | | Transmitted | Recognized | Remarks |
 |---|---|---|---|---|
@@ -48,6 +47,7 @@ For details, see [MIDI_Implementation.md](./MIDI_Implementation.md).
 - **\*5**: Pitch+ / Pitch- buttons with Function = Pitch Bend. The value moves from center to the end in about 250 ms and returns to center on release.
 - **\*6**: CC number, On value, Off value and mode (Momentary / Toggle) can be set for each button. Pitch+ / Pitch- buttons transmit CC when Function = CC.
 - **\*7**: Transmitted on USB MIDI and TRS MIDI when the device receives TRANSFER START from the settings editor.
+- **TRS MIDI Thru**: When TRS MIDI Thru is On (setting, default Off), all messages received on USB MIDI are transmitted on TRS MIDI unchanged, including messages marked X in this chart. They are only passed through and are not recognized by the device itself.
 
 ---
 

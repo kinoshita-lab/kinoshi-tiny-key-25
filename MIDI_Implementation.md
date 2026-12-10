@@ -1,8 +1,7 @@
 # Kinoshi-Tiny Key 25 MIDI Implementation
 
-Version 1.1.0 (Oct. 29 2026)
+Version 1.2.0 (Dec. 10 2026)
 
-See also [MIDI_Implementation_Chart.md](./MIDI_Implementation_Chart.md).
 
 - [1. Transmitted Data](#1-transmitted-data)
 - [2. Recognized Receive Data](#2-recognized-receive-data)
@@ -16,15 +15,15 @@ See also [MIDI_Implementation_Chart.md](./MIDI_Implementation_Chart.md).
 ### 1-1 Channel Messages
 
 | Status [H] | Second [H] ([D]) | Third [H] ([D]) | Description | Transmitted by | Note |
-|---|---|---|---|---|---|
-| 8n | kk (kk) | 00 (00) | Note Off | Keyboard | *1 |
-| 9n | kk (kk) | vv (vv) | Note On vv=1~127 | Keyboard | *1, *2 |
-| Bn | cc (cc) | vv (vv) | Control Change | Mod Button | *3 |
-| Bn | cc (cc) | vv (vv) | Control Change | Pitch+/- Button | *3, *4 |
-| Bn | cc (cc) | vv (vv) | Control Change | Sustain Button | *3 |
-| Bn | 79 (121) | 00 (00) | Reset All Controllers | TRANSFER START | *5 |
-| Bn | 7B (123) | 00 (00) | All Notes Off | TRANSFER START | *5 |
-| En | bb (bb) | bb (bb) | Pitch Bend Change | Pitch+/- Button | *4 |
+|---:|---:|---:|---|---|---|
+| `8n` | `kk (kk)` | `00 (00)` | `Note Off` | `Keyboard` | `*1` |
+| `9n` | `kk (kk)` | `vv (vv)` | `Note On vv=1~127` | `Keyboard` | `*1, *2` |
+| `Bn` | `cc (cc)` | `vv (vv)` | `Control Change` | `Mod Button` | `*3` |
+| `Bn` | `cc (cc)` | `vv (vv)` | `Control Change` | `Pitch+/- Button` | `*3, *4` |
+| `Bn` | `cc (cc)` | `vv (vv)` | `Control Change` | `Sustain Button` | `*3` |
+| `Bn` | `79 (121)` | `00 (00)` | `Reset All Controllers` | `TRANSFER START` | `*5` |
+| `Bn` | `7B (123)` | `00 (00)` | `All Notes Off` | `TRANSFER START` | `*5` |
+| `En` | `bb (bb)` | `bb (bb)` | `Pitch Bend Change` | `Pitch+/- Button` | `*4` |
 
 - **n**: MIDI Channel = 0 ~ F
   - USB MIDI and TRS MIDI each transmit on their own channel (TABLE 1, MSB 40/41).
@@ -70,14 +69,15 @@ Each time a parameter of TABLE 1 is received (2-2), even if its value is unchang
 ### 1-2 Setting Data (NRPN)
 
 | Status [H] | Second [H] ([D]) | Third [H] ([D]) | Description | Transmitted by | Note |
-|---|---|---|---|---|---|
-| B0 | 63 (99) | mm (mm) | NRPN MSB | Dump | *6 |
-| B0 | 62 (98) | ll (ll) | NRPN LSB | Dump | *6 |
-| B0 | 06 (06) | vv (vv) | Data Entry MSB | Dump | *6 |
-| B0 | 65 (101) | 7F (127) | RPN MSB = Null | Dump | *6 |
-| B0 | 64 (100) | 7F (127) | RPN LSB = Null | Dump | *6 |
+|---:|---:|---:|---|---|---|
+| `B0` | `63 (99)` | `mm (mm)` | `NRPN MSB` | `Dump` | `*6` |
+| `B0` | `62 (98)` | `ll (ll)` | `NRPN LSB` | `Dump` | `*6` |
+| `B0` | `06 (06)` | `vv (vv)` | `Data Entry MSB` | `Dump` | `*6` |
+| `B0` | `65 (101)` | `7F (127)` | `RPN MSB = Null` | `Dump` | `*6` |
+| `B0` | `64 (100)` | `7F (127)` | `RPN LSB = Null` | `Dump` | `*6` |
 
 - Setting data is transmitted on USB MIDI only (not on TRS MIDI).
+  Setting data received from the editor is passed through to TRS MIDI while TRS MIDI Thru is On (1-3).
 - Setting data is always transmitted on MIDI Channel 1 (B0), regardless of the USB MIDI / TRS MIDI channel settings.
 
 **\*6**:
@@ -88,24 +88,45 @@ Each time a parameter of TABLE 1 is received (2-2), even if its value is unchang
 - Firmware version (TABLE 3) is transmitted when VERSION REQUEST is received. (SEQUENCE 3)
 - ACK is transmitted when SAVE has been completed. (SEQUENCE 1)
 
+### 1-3 TRS MIDI Thru
+
+When TRS MIDI Thru (TABLE 1, MSB 41 LSB 01) is On, every message received on USB MIDI is transmitted on TRS MIDI as it is.
+The device works as a simple USB MIDI interface. Default is Off.
+
+- All message types are passed through: channel messages on any channel, System Exclusive, System Common and System Real Time.
+  TRS MIDI Channel (TABLE 1, MSB 41 LSB 00) does not apply to them.
+- Setting data (2-2) is passed through as well.
+- Received messages are not transmitted back on USB MIDI.
+- The device's own messages (1-1) are transmitted on TRS MIDI between passed-through messages, never inside one.
+  - While a System Exclusive message is being passed through, they wait until it ends.
+  - If a passed-through message stays unfinished for 100 ms (e.g. System Exclusive without F7), they are transmitted anyway.
+- TRS MIDI transmits about 3,125 bytes per second (about 1,000 three-byte messages per second).
+  - When USB MIDI receives faster than this, the device holds the host off (USB flow control) instead of discarding data, so the messages are delayed. How the host handles the wait depends on the OS and the application.
+  - Up to 256 bytes (about 82 ms) are buffered in the device. System Real Time messages are also delayed by the buffered data.
+- A change of this setting takes effect between messages. A System Exclusive message being received when the setting is changed is passed through (or not) to its end.
+
 ## 2. Recognized Receive Data
 
 - Received on USB MIDI only. TRS MIDI has no receive function.
-- Received messages are not echoed (no MIDI Thru).
+- Received messages are not transmitted back on USB MIDI.
+- While TRS MIDI Thru is On, all received messages are transmitted on TRS MIDI (1-3).
 
 ### 2-1 Channel Messages
 
 Not applicable (performance messages are not recognized).
+They are passed through to TRS MIDI while TRS MIDI Thru is On (1-3).
+
+<div class="page"/>
 
 ### 2-2 Setting Data (NRPN)
 
 | Status [H] | Second [H] ([D]) | Third [H] ([D]) | Description | Note |
-|---|---|---|---|---|
-| B0 | 63 (99) | mm (mm) | NRPN MSB | *7 |
-| B0 | 62 (98) | ll (ll) | NRPN LSB | *7 |
-| B0 | 06 (06) | vv (vv) | Data Entry MSB | *7 |
-| B0 | 65 (101) | 7F (127) | RPN MSB = Null | *8 |
-| B0 | 64 (100) | 7F (127) | RPN LSB = Null | *8 |
+|---:|---:|---:|---|---|
+| `B0` | `63 (99)` | `mm (mm)` | `NRPN MSB` | `*7` |
+| `B0` | `62 (98)` | `ll (ll)` | `NRPN LSB` | `*7` |
+| `B0` | `06 (06)` | `vv (vv)` | `Data Entry MSB` | `*7` |
+| `B0` | `65 (101)` | `7F (127)` | `RPN MSB = Null` | `*8` |
+| `B0` | `64 (100)` | `7F (127)` | `RPN LSB = Null` | `*8` |
 
 Recognized on MIDI Channel 1 (B0) only. NRPN on other channels is ignored.
 
@@ -127,11 +148,11 @@ One parameter is transferred as the following sequence.
 
 | Byte [H] | Description |
 |---|---|
-| B0,63,mm | NRPN MSB, mm = Target (TABLE 1) |
-| B0,62,ll | NRPN LSB, ll = Item (TABLE 1) |
-| B0,06,vv | Data Entry MSB, vv = Value (TABLE 1) |
-| B0,65,7F | RPN MSB = Null |
-| B0,64,7F | RPN LSB = Null |
+| `B0,63,mm` | `NRPN MSB, mm = Target (TABLE 1)` |
+| `B0,62,ll` | `NRPN LSB, ll = Item (TABLE 1)` |
+| `B0,06,vv` | `Data Entry MSB, vv = Value (TABLE 1)` |
+| `B0,65,7F` | `RPN MSB = Null` |
+| `B0,64,7F` | `RPN LSB = Null` |
 
 Example: USB MIDI Channel = 10
 
@@ -139,47 +160,52 @@ Example: USB MIDI Channel = 10
 B0,63,40, B0,62,00, B0,06,09, B0,65,7F, B0,64,7F
 ```
 
+<div class="page"/>
+
 ### TABLE 1: Setting Parameter
 
 | MSB [H] | LSB [H] | Parameter | Value / Description | Default |
-|---|---|---|---|---|
-| 40 | 00 | USB MIDI MIDI Channel | 00~0F = 1~16 | 00 |
-| 41 | 00 | TRS MIDI MIDI Channel | 00~0F = 1~16 | 00 |
-| 48 | 01 | Keyboard Velocity | 01~7F = 1~127 | 64 |
-| 50 | 11 | Mod Button Mode | 00,01 = Momentary,Toggle | 00 |
-| 50 | 12 | Mod Button CC Number | 00~7F = 0~127 | 01 |
-| 50 | 13 | Mod Button On Value | 00~7F = 0~127 | 7F |
-| 50 | 14 | Mod Button Off Value | 00~7F = 0~127 | 00 |
-| 51 | 10 | Pitch+ Button Function | 00,01 = Pitch Bend,CC | 00 |
-| 51 | 11 | Pitch+ Button Mode | 00,01 = Momentary,Toggle | 00 |
-| 51 | 12 | Pitch+ Button CC Number | 00~7F = 0~127 | 00 |
-| 51 | 13 | Pitch+ Button On Value | 00~7F = 0~127 | 7F |
-| 51 | 14 | Pitch+ Button Off Value | 00~7F = 0~127 | 00 |
-| 52 | 10 | Pitch- Button Function | 00,01 = Pitch Bend,CC | 00 |
-| 52 | 11 | Pitch- Button Mode | 00,01 = Momentary,Toggle | 00 |
-| 52 | 12 | Pitch- Button CC Number | 00~7F = 0~127 | 00 |
-| 52 | 13 | Pitch- Button On Value | 00~7F = 0~127 | 7F |
-| 52 | 14 | Pitch- Button Off Value | 00~7F = 0~127 | 00 |
-| 53 | 11 | Sustain Button Mode | 00,01 = Momentary,Toggle | 00 |
-| 53 | 12 | Sustain Button CC Number | 00~7F = 0~127 | 40 |
-| 53 | 13 | Sustain Button On Value | 00~7F = 0~127 | 7F |
-| 53 | 14 | Sustain Button Off Value | 00~7F = 0~127 | 00 |
+|---:|---:|---|---|---:|
+| `40` | `00` | `USB MIDI MIDI Channel` | `00~0F = 1~16` | `00` |
+| `41` | `00` | `TRS MIDI MIDI Channel` | `00~0F = 1~16` | `00` |
+| `41` | `01` | `TRS MIDI Thru` | `00,01 = Off,On (1-3)` | `00` |
+| `48` | `01` | `Keyboard Velocity` | `01~7F = 1~127` | `64` |
+| `50` | `11` | `Mod Button Mode` | `00,01 = Momentary,Toggle` | `00` |
+| `50` | `12` | `Mod Button CC Number` | `00~7F = 0~127` | `01` |
+| `50` | `13` | `Mod Button On Value` | `00~7F = 0~127` | `7F` |
+| `50` | `14` | `Mod Button Off Value` | `00~7F = 0~127` | `00` |
+| `51` | `10` | `Pitch+ Button Function` | `00,01 = Pitch Bend,CC` | `00` |
+| `51` | `11` | `Pitch+ Button Mode` | `00,01 = Momentary,Toggle` | `00` |
+| `51` | `12` | `Pitch+ Button CC Number` | `00~7F = 0~127` | `00` |
+| `51` | `13` | `Pitch+ Button On Value` | `00~7F = 0~127` | `7F` |
+| `51` | `14` | `Pitch+ Button Off Value` | `00~7F = 0~127` | `00` |
+| `52` | `10` | `Pitch- Button Function` | `00,01 = Pitch Bend,CC` | `00` |
+| `52` | `11` | `Pitch- Button Mode` | `00,01 = Momentary,Toggle` | `00` |
+| `52` | `12` | `Pitch- Button CC Number` | `00~7F = 0~127` | `00` |
+| `52` | `13` | `Pitch- Button On Value` | `00~7F = 0~127` | `7F` |
+| `52` | `14` | `Pitch- Button Off Value` | `00~7F = 0~127` | `00` |
+| `53` | `11` | `Sustain Button Mode` | `00,01 = Momentary,Toggle` | `00` |
+| `53` | `12` | `Sustain Button CC Number` | `00~7F = 0~127` | `40` |
+| `53` | `13` | `Sustain Button On Value` | `00~7F = 0~127` | `7F` |
+| `53` | `14` | `Sustain Button Off Value` | `00~7F = 0~127` | `00` |
 
-- Total 21 parameters. Dump is transmitted in the order of this table.
+- Total 22 parameters. Dump is transmitted in the order of this table.
 - Mod and Sustain buttons always work as CC (no Function parameter).
 - While Function = Pitch Bend, LSB 11~14 are kept and restored when Function = CC.
 - Settings are restored to DEFAULT and saved by holding OCT- and OCT+ at power on (factory reset), or when the saved settings are found to be invalid at power on.
 
+<div class="page"/>
+
 ### TABLE 2: System Command
 
 | MSB [H] | LSB [H] | Command | R/T | Value / Description |
-|---|---|---|---|---|
-| 60 | 00 | DUMP REQUEST | R | 00: Transmits all parameters (TABLE 1) and DUMP COMPLETE |
-| 60 | 01 | DUMP COMPLETE | T | 00: End of dump |
-| 60 | 02 | SAVE | R | 00: Writes current settings to internal memory |
-| 60 | 03 | ACK | T | 00: SAVE has been completed |
-| 60 | 04 | TRANSFER START | R | 00: Editor starts transmitting settings (SEQUENCE 1). Transmits All Notes Off and Reset All Controllers (1-1) |
-| 60 | 05 | VERSION REQUEST | R | 00: Transmits firmware version (TABLE 3) |
+|---:|---:|---|---:|---|
+| `60` | `00` | `DUMP REQUEST` | `R` | `00: Transmits all parameters (TABLE 1) and DUMP COMPLETE` |
+| `60` | `01` | `DUMP COMPLETE` | `T` | `00: End of dump` |
+| `60` | `02` | `SAVE` | `R` | `00: Writes current settings to internal memory` |
+| `60` | `03` | `ACK` | `T` | `00: SAVE has been completed` |
+| `60` | `04` | `TRANSFER START` | `R` | `00: Editor starts transmitting settings (SEQUENCE 1). Transmits All Notes Off and Reset All Controllers (1-1)` |
+| `60` | `05` | `VERSION REQUEST` | `R` | `00: Transmits firmware version (TABLE 3)` |
 
 - R: Received, T: Transmitted
 - Commands with a value other than 00 are ignored.
@@ -188,21 +214,23 @@ B0,63,40, B0,62,00, B0,06,09, B0,65,7F, B0,64,7F
 ### TABLE 3: Device Information
 
 | MSB [H] | LSB [H] | Parameter | R/T | Value / Description |
-|---|---|---|---|---|
-| 61 | 00 | FIRMWARE VERSION MAJOR | T | 00~7F = 0~127 |
-| 61 | 01 | FIRMWARE VERSION MINOR | T | 00~7F = 0~127 |
-| 61 | 02 | FIRMWARE VERSION PATCH | T | 00~7F = 0~127 |
+|---:|---:|---|---:|---|
+| `61` | `00` | `FIRMWARE VERSION MAJOR` | `T` | `00~7F = 0~127` |
+| `61` | `01` | `FIRMWARE VERSION MINOR` | `T` | `00~7F = 0~127` |
+| `61` | `02` | `FIRMWARE VERSION PATCH` | `T` | `00~7F = 0~127` |
 
 - The firmware version follows Semantic Versioning (MAJOR.MINOR.PATCH).
 - Transmitted in the order of this table. Received values are ignored.
 
-Example: Version 1.1.0
+Example: Version 1.2.0
 
 ```
 B0,63,61, B0,62,00, B0,06,01, B0,65,7F, B0,64,7F,
-B0,63,61, B0,62,01, B0,06,01, B0,65,7F, B0,64,7F,
+B0,63,61, B0,62,01, B0,06,02, B0,65,7F, B0,64,7F,
 B0,63,61, B0,62,02, B0,06,00, B0,65,7F, B0,64,7F
 ```
+
+<div class="page"/>
 
 ## 4. Setting Sequence
 
@@ -210,7 +238,7 @@ B0,63,61, B0,62,02, B0,06,00, B0,65,7F, B0,64,7F
 
 1. Editor transmits TRANSFER START (60,04,00).
    The device transmits All Notes Off and Reset All Controllers on USB MIDI and TRS MIDI (1-1, *5).
-2. Editor transmits all parameters of TABLE 1 (21 parameters).
+2. Editor transmits all parameters of TABLE 1 (22 parameters).
    The device applies each value to the current settings (not saved yet).
 3. Editor transmits SAVE (60,02,00).
    The device writes the current settings to internal memory.
@@ -222,9 +250,9 @@ B0,63,61, B0,62,02, B0,06,00, B0,65,7F, B0,64,7F
 ### SEQUENCE 2: Receive settings from the device (Device -> Editor)
 
 1. Editor transmits DUMP REQUEST (60,00,00).
-2. The device transmits all parameters of TABLE 1 (21 parameters) in table order.
+2. The device transmits all parameters of TABLE 1 (22 parameters) in table order.
 3. The device transmits DUMP COMPLETE (60,01,00).
-4. When DUMP COMPLETE is received and all 21 parameters are received, the editor applies them.
+4. When DUMP COMPLETE is received and all 22 parameters are received, the editor applies them.
    Otherwise (or on timeout) the editor shows an error and keeps the current settings.
 
 ### SEQUENCE 3: Get the firmware version (Device -> Editor)
