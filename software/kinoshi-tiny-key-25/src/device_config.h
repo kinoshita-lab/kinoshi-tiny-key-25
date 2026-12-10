@@ -15,8 +15,8 @@ namespace kinoshita_lab::kinoshi_tiny_key_25::device_config
 // USB configuration
 constexpr char kUsbManufacturerString[]   = "Kinoshita Laboratory";
 constexpr char kUsbProductDescriptor[]    = "Kinoshi-Tiny Key 25";
-constexpr char kUsbSerialDescriptor[]     = "0xdeadbeef";
-constexpr char kUsbMidiStringDescriptor[] = "Kinoshi-Tiny Key 25"; // TODO: bug? long desciptor stops USB functionality. should investigate.
+constexpr char kUsbSerialDescriptor[]     = "knst0002"; // The actual string is this prefix followed by the 8-byte unique board ID in hex (16 characters),e.g. "knst0002E66038B713572A2F".
+constexpr char kUsbMidiStringDescriptor[] = "Kinoshi-Tiny Key 25";
 
 // Firmware version (semantic versioning). Each number must be 0-127 to fit in NRPN data.
 constexpr uint8_t kFirmwareVersionMajor = 1;

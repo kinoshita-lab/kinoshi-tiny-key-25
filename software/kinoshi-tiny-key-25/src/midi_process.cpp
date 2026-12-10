@@ -7,6 +7,8 @@
  */
 #include "MIDI.h"
 #include <Adafruit_TinyUSB.h>
+#include <pico/unique_id.h>
+#include <cstdio>
 #include "midi_process.h"
 #include "byte_queue.h"
 #include "device_config.h"
@@ -18,6 +20,10 @@ namespace kinoshita_lab::kinoshi_tiny_key_25::midi_process
 namespace
 {
 Adafruit_USBD_MIDI usb_midi;
+
+// USB iSerial: product prefix + 8-byte unique board ID in hex. TinyUSB keeps
+// only the pointer, so the buffer must outlive initialize().
+char iSerial[sizeof(device_config::kUsbSerialDescriptor) - 1 + 2 * PICO_UNIQUE_BOARD_ID_SIZE_BYTES + 1];
 
 // Longest message in one USB MIDI event packet.
 constexpr size_t kUsbMidiPacketMaxLength = 3;
@@ -81,7 +87,10 @@ void initialize()
     // Manual begin() is required on core without built-in support e.g. mbed rp2040
     TinyUSBDevice.setManufacturerDescriptor(device_config::kUsbManufacturerString);
     TinyUSBDevice.setProductDescriptor(device_config::kUsbProductDescriptor);
-    TinyUSBDevice.setSerialDescriptor(device_config::kUsbSerialDescriptor);
+    pico_unique_board_id_t id;
+    pico_get_unique_board_id(&id);
+    snprintf(iSerial, sizeof(iSerial), "%s%02X%02X%02X%02X%02X%02X%02X%02X", device_config::kUsbSerialDescriptor, id.id[0], id.id[1], id.id[2], id.id[3], id.id[4], id.id[5], id.id[6], id.id[7]);
+    TinyUSBDevice.setSerialDescriptor(iSerial);
     if (!TinyUSBDevice.isInitialized()) {
         TinyUSBDevice.begin(0);
     }
