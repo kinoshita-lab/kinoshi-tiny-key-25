@@ -149,9 +149,10 @@ void initialize()
         Serial.printf("Factory reset: user config cleared\n");
     } else {
         const auto config_loaded = user_config::load();
-        Serial.printf("User config %s: usb_midi_channel=%d, trs_midi_channel=%d\n",
+        Serial.printf("User config %s: usb_midi_channel=%d, trs_midi_channel=%d, trs_thru=%d\n",
                       config_loaded ? "loaded from flash" : "reset to defaults",
-                      user_config::config.usb_midi_channel, user_config::config.trs_midi_channel);
+                      user_config::config.usb_midi_channel, user_config::config.trs_midi_channel,
+                      user_config::config.trs_thru);
         if (!config_loaded) {
             user_config::save();
         }

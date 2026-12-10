@@ -37,6 +37,12 @@ enum ButtonMode : uint8_t
     kButtonModeToggle    = 1,
 };
 
+enum TrsThru : uint8_t
+{
+    kTrsThruOff = 0,
+    kTrsThruOn  = 1,
+};
+
 struct ButtonConfig
 {
     uint8_t function;  // ButtonFunction. Mod and Sustain are always kButtonFunctionCc.
@@ -47,6 +53,7 @@ struct ButtonConfig
 };
 
 // All members are uint8_t, so the struct has no padding and is stored as is.
+// New members must be appended so that older stored payloads stay a prefix.
 struct UserConfig
 {
     uint8_t usb_midi_channel = kDefaultMidiChannel;  // 1-16
@@ -56,6 +63,7 @@ struct UserConfig
     ButtonConfig pitch_up    = {kButtonFunctionPitchBend, kButtonModeMomentary, 0, 127, 0};
     ButtonConfig pitch_down  = {kButtonFunctionPitchBend, kButtonModeMomentary, 0, 127, 0};
     ButtonConfig sustain     = {kButtonFunctionCc, kButtonModeMomentary, 64, 127, 0};
+    uint8_t trs_thru         = kTrsThruOff;  // TrsThru: forward USB MIDI input to TRS MIDI
 };
 
 inline UserConfig config;

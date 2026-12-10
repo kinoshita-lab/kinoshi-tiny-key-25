@@ -64,20 +64,52 @@ uint8_t packetLength(const uint8_t code_index_number)
     return kLengths[code_index_number & 0x0f];
 }
 
+// true while USB MIDI input is inside a SysEx (between F0 and its end)
+bool usb_in_sysex_ = false;
+// Whether the message being received is forwarded to TRS MIDI. Follows the
+// TRS MIDI Thru setting only between messages, so a SysEx is never cut.
+bool thru_active_ = false;
+
+void updateUsbSysExState(const uint8_t code_index_number)
+{
+    constexpr uint8_t kCinSysExStartOrContinue = 0x4;
+    constexpr uint8_t kCinSingleByte           = 0xf;  // e.g. real-time, may appear inside SysEx
+    switch (code_index_number) {
+        case kCinSysExStartOrContinue:
+            usb_in_sysex_ = true;
+            break;
+        case 0x0:  // reserved
+        case 0x1:  // reserved
+        case kCinSingleByte:
+            break;
+        default:  // SysEx end, system common or channel message
+            usb_in_sysex_ = false;
+            break;
+    }
+}
+
 // Reads USB MIDI packets while both queues have room for one more. When they
 // are full, packets stay in TinyUSB and the host is held off (USB NAK).
-// Every message is forwarded to TRS MIDI, including setting data (NRPN).
+// While TRS MIDI Thru is on, every message is forwarded to TRS MIDI,
+// including setting data (NRPN).
 void pumpUsbInput()
 {
     uint8_t packet[4];
     while (usb_receive_queue_.space() >= kUsbMidiPacketMaxLength &&
            trs_output::thruSpace() >= kUsbMidiPacketMaxLength &&
            usb_midi.readPacket(packet)) {
-        const auto length = packetLength(packet[0]);
+        if (!usb_in_sysex_) {
+            thru_active_ = user_config::config.trs_thru == user_config::kTrsThruOn;
+        }
+        const uint8_t code_index_number = packet[0] & 0x0f;
+        updateUsbSysExState(code_index_number);
+        const auto length = packetLength(code_index_number);
         for (auto i = 0; i < length; ++i) {
             const auto value = packet[1 + i];
             usb_receive_queue_.push(value);
-            trs_output::pushThru(value);
+            if (thru_active_) {
+                trs_output::pushThru(value);
+            }
         }
     }
 }

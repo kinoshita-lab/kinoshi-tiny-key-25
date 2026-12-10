@@ -6,6 +6,7 @@
  */
 #include <Arduino.h>
 #include <EEPROM.h>
+#include <cstddef>
 #include <type_traits>
 
 #include "user_config.h"
@@ -14,9 +15,14 @@ namespace kinoshita_lab::kinoshi_tiny_key_25::user_config
 {
 namespace
 {
-constexpr uint8_t kStorageVersion  = 2;
+constexpr uint8_t kStorageVersion  = 3;
 constexpr int kEepromAddress       = 0;
 constexpr size_t kEepromSize       = 256;
+
+// Version 2 (firmware 1.1.x) stored UserConfig without trs_thru. Its payload is
+// a prefix of the current one, so it is loaded and the rest is set to defaults.
+constexpr uint8_t kStorageVersionV2 = 2;
+constexpr size_t kPayloadSizeV2     = offsetof(UserConfig, trs_thru);
 
 // On-flash layout. Validity is verified by the checksum (CRC-8 over version and
 // payload) plus a version match, instead of a magic number.
@@ -29,6 +35,7 @@ struct StoredConfig
 
 static_assert(std::is_trivially_copyable_v<UserConfig>, "UserConfig must be stored as raw bytes");
 static_assert(sizeof(StoredConfig) <= kEepromSize, "StoredConfig does not fit in EEPROM");
+static_assert(kPayloadSizeV2 == 23, "members stored by version 2 must not be changed");
 
 uint8_t crc8Update(uint8_t checksum, const uint8_t byte)
 {
@@ -43,11 +50,12 @@ uint8_t crc8Update(uint8_t checksum, const uint8_t byte)
     return checksum;
 }
 
-uint8_t computeChecksum(const StoredConfig& stored)
+// payload_size: number of leading payload bytes covered (smaller for older versions)
+uint8_t computeChecksum(const StoredConfig& stored, const size_t payload_size = sizeof(UserConfig))
 {
     uint8_t checksum = crc8Update(0, stored.version);
     const auto* payload_bytes = reinterpret_cast<const uint8_t*>(&stored.payload);
-    for (size_t i = 0; i < sizeof(stored.payload); ++i) {
+    for (size_t i = 0; i < payload_size; ++i) {
         checksum = crc8Update(checksum, payload_bytes[i]);
     }
     return checksum;
@@ -85,7 +93,8 @@ bool isValid(const UserConfig& candidate)
            isValidButton(candidate.mod) && candidate.mod.function == kButtonFunctionCc &&
            isValidButton(candidate.pitch_up) &&
            isValidButton(candidate.pitch_down) &&
-           isValidButton(candidate.sustain) && candidate.sustain.function == kButtonFunctionCc;
+           isValidButton(candidate.sustain) && candidate.sustain.function == kButtonFunctionCc &&
+           (candidate.trs_thru == kTrsThruOff || candidate.trs_thru == kTrsThruOn);
 }
 
 bool load()
@@ -94,6 +103,14 @@ bool load()
 
     StoredConfig stored = {};
     EEPROM.get(kEepromAddress, stored);
+
+    if (stored.version == kStorageVersionV2 && stored.checksum == computeChecksum(stored, kPayloadSizeV2)) {
+        // saved by older firmware: keep its settings, give the new members their defaults
+        const UserConfig defaults = {};
+        stored.payload.trs_thru   = defaults.trs_thru;
+        stored.version            = kStorageVersion;
+        stored.checksum           = computeChecksum(stored);
+    }
 
     const bool valid = stored.version == kStorageVersion &&
                        stored.checksum == computeChecksum(stored) &&

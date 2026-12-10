@@ -58,6 +58,7 @@ struct Parameter
 constexpr Parameter kParameters[] = {
     {0x40, 0x00, 0x00, 0x0f, 1, [](UserConfig& c) { return &c.usb_midi_channel; }},
     {0x41, 0x00, 0x00, 0x0f, 1, [](UserConfig& c) { return &c.trs_midi_channel; }},
+    {0x41, 0x01, 0x00, 0x01, 0, [](UserConfig& c) { return &c.trs_thru; }},
     {0x48, 0x01, 0x01, 0x7f, 0, [](UserConfig& c) { return &c.velocity; }},
     {0x50, 0x11, 0x00, 0x01, 0, [](UserConfig& c) { return &c.mod.mode; }},
     {0x50, 0x12, 0x00, 0x7f, 0, [](UserConfig& c) { return &c.mod.cc_number; }},
