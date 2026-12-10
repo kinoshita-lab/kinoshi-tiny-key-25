@@ -20,7 +20,7 @@ constexpr char kUsbMidiStringDescriptor[] = "Kinoshi-Tiny Key 25";
 
 // Firmware version (semantic versioning). Each number must be 0-127 to fit in NRPN data.
 constexpr uint8_t kFirmwareVersionMajor = 1;
-constexpr uint8_t kFirmwareVersionMinor = 1;
+constexpr uint8_t kFirmwareVersionMinor = 2;
 constexpr uint8_t kFirmwareVersionPatch = 0;
 
 // Pitch Bend configuration
